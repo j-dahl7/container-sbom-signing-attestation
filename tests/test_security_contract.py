@@ -136,6 +136,23 @@ class SupplyChainContractTests(unittest.TestCase):
         self.assertIn("startsWith(github.ref, 'refs/tags/v')", workflow)
         self.assertNotIn("github.event_name != 'pull_request'", workflow)
 
+    def test_release_tags_follow_all_digest_checks(self) -> None:
+        workflow = (ROOT / ".github/workflows/supply-chain.yml").read_text(encoding="utf-8")
+        publish = workflow.split("\n  publish:\n", 1)[1]
+        before, promote = publish.split("      - name: Promote verified digest", 1)
+        self.assertIn("push-by-digest=true", before)
+        self.assertNotIn("steps.meta.outputs.tags", before)
+        self.assertNotIn("imagetools create", before)
+        self.assertNotIn("continue-on-error: true", publish)
+        self.assertNotIn("if: always()", promote)
+        self.assertIn("steps.meta.outputs.tags", promote)
+        self.assertIn("imagetools create", promote)
+        self.assertIn("steps.build.outputs.digest", promote)
+        stages = ["push-by-digest=true", "Fail on critical published-image", "cosign sign",
+                  "cosign attest", "actions/attest-build-provenance", "scripts/verify-image.sh"]
+        self.assertEqual([before.index(x) for x in stages], sorted(before.index(x) for x in stages))
+        self.assertIn("--platform linux/amd64", (ROOT / "scripts/local-build.sh").read_text())
+
     def test_provenance_step_stays_within_documented_write_permissions(self) -> None:
         workflow = (ROOT / ".github" / "workflows" / "supply-chain.yml").read_text(encoding="utf-8")
         publish = re.search(r"(?ms)^  publish:\n(.*?)(?=^  \S|\Z)", workflow)
