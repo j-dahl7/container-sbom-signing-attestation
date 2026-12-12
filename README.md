@@ -29,6 +29,13 @@ following mutable tags.
   A signature from some other GitHub workflow is not accepted.
 - Missing signature, SBOM, or provenance is a failure, not a warning.
 
+The local build and CI target Linux amd64. Other hosts need compatible
+emulation. Both image scans block fixable critical findings. The first checks
+a separate local build. The second checks the exact registry digest. Failed
+validation, signing or verification leaves release tags untouched, though an
+untagged candidate can remain available by digest. Updating several tags is
+not atomic and consumers should verify the selected digest themselves.
+
 ## Repository layout
 
 ```text
@@ -79,7 +86,9 @@ bash scripts/verify-image.sh \
 The repository argument is security policy, not display metadata. Use the
 repository that owns this workflow; do not replace it with a wildcard. The
 script exits nonzero unless the signature, SPDX SBOM, and one accepted SLSA
-provenance predicate all match the same exact workflow identity.
+provenance predicate each match the expected repository and workflow path
+on an allowed ref. The verifier checks the ref pattern independently for each
+artifact. It does not compare their exact refs, commits or run IDs.
 Because registry evidence can appear moments after its image manifest, each
 read-only verification is retried up to five times with bounded exponential
 backoff. Persistently missing or invalid evidence still fails closed.
@@ -117,7 +126,10 @@ pull request / main / v* tag
   sign + attach SPDX SBOM + attach provenance
             |
             v
-  verify all three against exact GitHub identity
+  verify all three against the workflow policy
+            |
+            v
+  promote the verified digest to release tags
 ```
 
 The example is intentionally opinionated: a successful build alone is not

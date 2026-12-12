@@ -54,6 +54,7 @@ jobs:
           context: .
           load: true
           push: false
+          platforms: linux/amd64
           tags: supply-chain-demo:validation
           provenance: false
           sbom: false
@@ -133,13 +134,13 @@ jobs:
             type=semver,pattern={{major}}.{{minor}}
             type=sha,prefix=sha-
 
-      - name: Build and push image
+      - name: Publish candidate by digest only
         id: build
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
-          push: true
-          tags: ${{ steps.meta.outputs.tags }}
+          platforms: linux/amd64
+          outputs: type=image,name=${{ env.REGISTRY }}/${{ env.IMAGE_NAME }},push-by-digest=true,name-canonical=true,push=true
           labels: ${{ steps.meta.outputs.labels }}
           build-args: |
             VERSION=${{ steps.vars.outputs.version }}
@@ -200,27 +201,25 @@ jobs:
           # deliberately does not grant, so keep it off for every owner.
           create-storage-record: false
 
-  verify:
-    name: Verify the published evidence
-    timeout-minutes: 15
-    needs: publish
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: read
-      packages: read
-
-    steps:
-      - name: Checkout verification policy
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Install Cosign
-        uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
-        with:
-          cosign-release: v3.0.6
-
       - name: Require signature, SBOM, and provenance from this workflow
         shell: bash
         run: |
           bash scripts/verify-image.sh \
-            "${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}@${{ needs.publish.outputs.digest }}" \
+            "${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}@${{ steps.build.outputs.digest }}" \
             "${{ github.repository }}"
+
+      - name: Promote verified digest to release tags
+        env:
+          RELEASE_TAGS: ${{ steps.meta.outputs.tags }}
+          DIGEST: ${{ steps.build.outputs.digest }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          image="$REGISTRY/$IMAGE_NAME"
+          [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
+          tags=()
+          while IFS= read -r ref; do
+            [[ "$ref" == "$image:"* && "$ref" != "$image:" ]]
+            tags+=(--tag "$ref")
+          done <<< "$RELEASE_TAGS"
+          docker buildx imagetools create --prefer-index=false "${tags[@]}" "$image@$DIGEST"
