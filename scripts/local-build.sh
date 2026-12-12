@@ -55,7 +55,9 @@ fi
 
 healthy=false
 for _ in 1 2 3 4 5; do
-  if curl --fail --silent --show-error "http://127.0.0.1:${published_port}/health" >/dev/null; then
+  if code=$(curl --fail --silent --show-error --connect-timeout 1 --max-time 3 \
+        --output /dev/null --write-out '%{http_code}' "http://127.0.0.1:${published_port}/health") &&
+        [[ "$code" == 200 ]]; then
     healthy=true
     break
   fi

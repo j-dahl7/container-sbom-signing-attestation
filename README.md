@@ -19,7 +19,8 @@ following mutable tags.
 - Pull requests can test, build, and scan, but receive no package, OIDC, or
   attestation write permission.
 - Publication is allowed only from `refs/heads/main` or a `v*` tag. A manual
-  dispatch from any other ref is intentionally validation-only.
+  dispatch from any other ref is intentionally validation-only. Only the
+  first attempt can publish. Use a fresh run for a reviewed retry.
 - The publication job alone receives `packages: write`, `id-token: write`, and
   `attestations: write`. It does not receive `artifact-metadata: write`, so the
   provenance step sets `create-storage-record: false` and requests no artifact
@@ -35,6 +36,11 @@ a separate local build. The second checks the exact registry digest. Failed
 validation, signing or verification leaves release tags untouched, though an
 untagged candidate can remain available by digest. Updating several tags is
 not atomic and consumers should verify the selected digest themselves.
+Publication jobs queue together. The workflow compares the checked-out
+commit to the exact remote ref immediately before promotion, then reads
+back every promoted digest. A mismatch requires operator review. These
+checks cannot prevent concurrent external writes, enforce ordering across
+different version tags, or undo a partial promotion.
 
 ## Repository layout
 
