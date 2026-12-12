@@ -55,6 +55,20 @@ func checkHealth(port string) error {
 	return nil
 }
 
+func appServer(port string) *http.Server {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /health", healthHandler)
+	mux.HandleFunc("GET /{$}", healthHandler)
+	return &http.Server{
+		Addr:              ":" + port,
+		Handler:           mux,
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       10 * time.Second,
+		WriteTimeout:      10 * time.Second,
+		IdleTimeout:       30 * time.Second,
+	}
+}
+
 func main() {
 	port := os.Getenv("PORT")
 	if port == "" {
@@ -69,13 +83,10 @@ func main() {
 		return
 	}
 
-	http.HandleFunc("/health", healthHandler)
-	http.HandleFunc("/", healthHandler)
-
 	log.Printf("Supply Chain Demo App v%s starting on port %s", Version, port)
 	log.Printf("Build: %s | Commit: %s", BuildTime, GitCommit)
 
-	if err := http.ListenAndServe(":"+port, nil); err != nil {
+	if err := appServer(port).ListenAndServe(); err != nil {
 		log.Fatal(err)
 	}
 }

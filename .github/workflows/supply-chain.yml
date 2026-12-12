@@ -71,12 +71,16 @@ jobs:
 
   publish:
     name: Publish, sign, and attest
+    concurrency:
+      group: supply-chain-publish
+      queue: max
     timeout-minutes: 25
     needs: validate
     runs-on: ubuntu-24.04
     # A manual run on a feature branch must never publish. Only the default
     # branch and version tags are authorized publication refs.
     if: >-
+      github.run_attempt == 1 &&
       (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
       (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
     permissions:
@@ -222,4 +226,20 @@ jobs:
             [[ "$ref" == "$image:"* && "$ref" != "$image:" ]]
             tags+=(--tag "$ref")
           done <<< "$RELEASE_TAGS"
+          # Compare the exact remote ref, peeling an annotated tag to its commit.
+          refs=$(git ls-remote --exit-code origin "$GITHUB_REF" "$GITHUB_REF^{}")
+          current=$(awk -v ref="$GITHUB_REF" '$2 == ref {head=$1} $2 == ref "^{}" {peeled=$1}
+            END {if (head != "") print (peeled != "" ? peeled : head)}' <<< "$refs")
+          if [[ -z "$current" || "$current" != "$(git rev-parse HEAD)" ]]; then
+            echo "Publication ref changed. Review the current commit before retrying." >&2
+            exit 1
+          fi
           docker buildx imagetools create --prefer-index=false "${tags[@]}" "$image@$DIGEST"
+          while IFS= read -r ref; do
+            observed=$(docker buildx imagetools inspect "$ref" --format '{{json .Manifest}}' |
+              python3 -c 'import json,sys; print(json.load(sys.stdin)["digest"])')
+            if [[ "$observed" != "$DIGEST" ]]; then
+              echo "Published tag digest mismatch. Inspect all tags before retrying." >&2
+              exit 1
+            fi
+          done <<< "$RELEASE_TAGS"

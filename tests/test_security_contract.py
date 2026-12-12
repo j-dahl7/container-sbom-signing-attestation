@@ -6,6 +6,7 @@ import re
 import shlex
 import shutil
 import subprocess
+import sys
 import tempfile
 import textwrap
 import unittest
@@ -153,6 +154,56 @@ class SupplyChainContractTests(unittest.TestCase):
         self.assertEqual([before.index(x) for x in stages], sorted(before.index(x) for x in stages))
         self.assertIn("--platform linux/amd64", (ROOT / "scripts/local-build.sh").read_text())
 
+    def test_promotion_rejects_stale_ref_and_wrong_digest_offline(self) -> None:
+        workflow = (ROOT / ".github/workflows/supply-chain.yml").read_text(encoding="utf-8")
+        self.assertIn("github.run_attempt == 1", workflow)
+        self.assertIn("group: supply-chain-publish", workflow)
+        block = textwrap.dedent(workflow.split("      - name: Promote verified digest", 1)[1]
+                                .split("        run: |\n", 1)[1])
+        # All transport commands are local functions, including the tag write.
+        script = r"""
+python3() { "$PYTHON_BIN" "$@"; }
+REGISTRY=ghcr.io
+IMAGE_NAME=example/synthetic
+RELEASE_TAGS=$'ghcr.io/example/synthetic:v1\nghcr.io/example/synthetic:main'
+DIGEST=sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+GITHUB_REF=refs/tags/v1
+git() {
+  case "$1" in
+    ls-remote)
+      [[ "$CASE" != missing ]] || return 2
+      printf 'tag\t%s\ncommit\t%s^{}\n' "$GITHUB_REF" "$GITHUB_REF" ;;
+    rev-parse) if [[ "$CASE" == stale ]]; then echo older; else echo commit; fi ;;
+    *) return 2 ;;
+  esac
+}
+docker() {
+  case "$3" in
+    create) echo promoted ;;
+    inspect)
+      echo checked >&2
+      if [[ "$4" == *:main && "$CASE" == wrong ]]; then
+        echo '{"digest":"wrong"}'
+      else
+        printf '{"digest":"%s"}\n' "$DIGEST"
+      fi ;;
+    *) return 2 ;;
+  esac
+}
+"""
+        for case in ("ok", "stale", "missing", "wrong"):
+            with self.subTest(case=case):
+                result = subprocess.run(
+                    [BASH, "-c", script + block], env=dict(
+                        os.environ, CASE=case,
+                        PYTHON_BIN="python3" if WSL_BASH else bash_path(Path(sys.executable)),
+                    ),
+                    text=True, capture_output=True, check=False, timeout=10,
+                )
+                self.assertEqual(result.returncode == 0, case == "ok", result.stderr)
+                self.assertEqual("promoted" in result.stdout, case in ("ok", "wrong"))
+                self.assertEqual(result.stderr.count("checked"), 2 if case in ("ok", "wrong") else 0)
+
     def test_provenance_step_stays_within_documented_write_permissions(self) -> None:
         workflow = (ROOT / ".github" / "workflows" / "supply-chain.yml").read_text(encoding="utf-8")
         publish = re.search(r"(?ms)^  publish:\n(.*?)(?=^  \S|\Z)", workflow)
@@ -187,6 +238,7 @@ class SupplyChainContractTests(unittest.TestCase):
     def test_all_action_and_base_image_refs_are_immutable(self) -> None:
         result = subprocess.run(
             [BASH, bash_path(ROOT / "scripts" / "check-pinned-refs.sh")],
+            env=dict(os.environ, PYTHON_BIN="python3" if WSL_BASH else bash_path(Path(sys.executable))),
             text=True,
             capture_output=True,
             check=False,
@@ -248,6 +300,7 @@ class SupplyChainContractTests(unittest.TestCase):
         self.assertIn("trivy image", local_build)
         self.assertIn("--exit-code 1", local_build)
         self.assertIn("curl --fail", local_build)
+        self.assertIn("--connect-timeout 1 --max-time 3", local_build)
         self.assertNotIn("Trivy not installed", local_build)
 
 

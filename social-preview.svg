@@ -255,7 +255,7 @@
         <path d="M 0 -16 L 16 -6 L 16 10 L 0 20 L -16 10 L -16 -6 Z" fill="none" stroke="#0ea5e9" stroke-width="2" stroke-linejoin="round"/>
         <path d="M 0 4 L 16 -6 M 0 4 L -16 -6 M 0 4 L 0 20" stroke="#0ea5e9" stroke-width="1.5" opacity="0.6"/>
       </g>
-      <text x="50" y="85" font-family="'Inter', system-ui, sans-serif" font-size="13" font-weight="600" fill="#e2e8f0" text-anchor="middle">Registry</text>
+      <text x="50" y="85" font-family="'Inter', system-ui, sans-serif" font-size="13" font-weight="600" fill="#e2e8f0" text-anchor="middle">Promote tags</text>
       <text x="50" y="102" font-family="'SF Mono', monospace" font-size="10" fill="#64748b" text-anchor="middle">GHCR</text>
     </g>
   </g>
