@@ -27,7 +27,7 @@ echo "[1/5] Enforcing immutable references"
 bash scripts/check-pinned-refs.sh
 
 echo "[2/5] Building the local image"
-docker build \
+docker build --platform linux/amd64 \
   --build-arg VERSION=local \
   --build-arg BUILD_TIME="$(date -u +'%Y-%m-%dT%H:%M:%SZ')" \
   --build-arg GIT_COMMIT="$(git rev-parse --short HEAD 2>/dev/null || echo unknown)" \
@@ -46,7 +46,7 @@ syft "${IMAGE_NAME}:${IMAGE_TAG}" --output spdx-json=sbom.spdx.json
 syft "${IMAGE_NAME}:${IMAGE_TAG}" --output cyclonedx-json=sbom.cdx.json
 
 echo "[5/5] Running a fail-closed health check"
-container_id=$(docker run -d -p 127.0.0.1::8080 "${IMAGE_NAME}:${IMAGE_TAG}")
+container_id=$(docker run --platform linux/amd64 -d -p 127.0.0.1::8080 "${IMAGE_NAME}:${IMAGE_TAG}")
 published_port=$(docker port "$container_id" 8080/tcp | awk -F: 'NR == 1 {print $NF}')
 if [[ -z "$published_port" ]]; then
   echo "ERROR: Docker did not publish the health port" >&2
