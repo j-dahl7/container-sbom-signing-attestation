@@ -60,7 +60,7 @@ tests/                       Offline security contract tests
 
 ## Validate locally
 
-Python 3, Bash, Go 1.26.11+, and Docker are required. Trivy 0.74.0+ and Syft 1.52.0+ are required
+Python 3, Bash, Go 1.26.12+, and Docker are required. Trivy 0.74.0+ and Syft 1.52.0+ are required
 for the full local supply-chain exercise.
 
 ```bash
@@ -81,10 +81,12 @@ can otherwise keep installing an old scanner. With Git Bash on Windows, set
 
 ## Verify a published image
 
-Install Cosign **v3.0.6**, the explicitly selected and tested workflow version,
-then pass both the immutable image reference and the expected GitHub repository.
-This is the supported verification baseline for the published Sigstore bundles;
-compatibility with older Cosign versions is not claimed. A legacy-format flag
+Install Cosign **v3.1.7**, the version that the workflow selects, then pass both
+the immutable image reference and the expected GitHub repository. This pin was
+set on December 22, 2026 and checked only offline; the recorded publications up
+to then used v3.0.6. Compatibility with other Cosign versions is not claimed.
+Do not use a v3 release before v3.1.6: its `cosign verify` can accept an
+attestation as the image signature ([advisory](https://github.com/sigstore/cosign/security/advisories/GHSA-8984-84r5-8mvx)). A legacy-format flag
 alone is not evidence that every signature and attestation format will verify.
 
 ```bash
@@ -112,7 +114,7 @@ immutable-reference guard and the contract tests pass with these pins.
 Pull-request CI builds and scans the image with the new Buildx and build
 actions, but publication, signing, attestation, and this verification run only
 on `main` or a `v*` tag, so they had not run with the new pins when the change
-was prepared. The tested Cosign v3.0.6 baseline above was recorded with the
+was prepared. The Cosign v3.0.6 baseline in use at that time was recorded with the
 earlier pins. The latest `Supply Chain Security` run on `main` shows the
 current result.
 
@@ -155,10 +157,10 @@ inputs; it does not remove the need to apply security updates promptly.
 The `go` directive records the oldest supported toolchain. The digest-pinned
 Docker builder may be newer, allowing an independent Docker Dependabot security
 update as long as it remains at or above both that module minimum and the
-reviewed Go 1.26.11 security baseline. This keeps the existing supported 1.26
+reviewed Go 1.26.12 security baseline. This keeps the existing supported 1.26
 series while incorporating its security and maintenance updates, rather than
 requiring a new major toolchain for this fix.
 
 ## License
 
-MIT. Use the lab for demos and education.
+MIT. Use the lab for demos and education. See [LICENSE](LICENSE).
