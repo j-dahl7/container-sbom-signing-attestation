@@ -45,6 +45,7 @@ class SupplyChainContractTests(unittest.TestCase):
                     case "$*" in
                       verify\ *) evidence=signature ;;
                       verify-attestation\ *--type\ spdxjson*) evidence=sbom ;;
+                      verify-attestation\ *--type\ https://sigstore.dev/cosign/sign/v1*) evidence=signature_type ;;
                       verify-attestation\ *--type\ slsaprovenance*|verify-attestation\ *--type\ https://slsa.dev/provenance/v1*) evidence=provenance ;;
                     esac
                     if [[ "$COSIGN_FAILURE" == "$evidence" ]]; then
@@ -96,6 +97,22 @@ class SupplyChainContractTests(unittest.TestCase):
         result = self.run_verifier("signature")
         self.assertEqual(result.returncode, 1)
         self.assertEqual(result.cosign_log.count("verify "), 5)  # type: ignore[attr-defined]
+
+    def test_attestation_alone_is_not_accepted_as_the_signature(self) -> None:
+        # Cosign before v3.1.6 answers `verify` with success for an image that
+        # carries only an attestation from the same signer (GHSA-8984-84r5-8mvx).
+        result = self.run_verifier("signature_type")
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(result.cosign_log.count("--type https://sigstore.dev/cosign/sign/v1"), 5)  # type: ignore[attr-defined]
+
+    #: First release whose `cosign verify` rejects attestations (GHSA-8984-84r5-8mvx).
+    MINIMUM_COSIGN_VERSION = (3, 1, 6)
+
+    def test_workflow_cosign_release_checks_the_signature_type(self) -> None:
+        workflow = (ROOT / ".github" / "workflows" / "supply-chain.yml").read_text(encoding="utf-8")
+        release = re.search(r"(?m)^ +cosign-release: v(\d+)\.(\d+)\.(\d+)$", workflow)
+        self.assertIsNotNone(release, "the workflow must select an exact Cosign release")
+        self.assertGreaterEqual(tuple(map(int, release.groups())), self.MINIMUM_COSIGN_VERSION)
 
     def test_missing_sbom_fails_closed(self) -> None:
         result = self.run_verifier("sbom")
@@ -250,7 +267,7 @@ docker() {
     #: This is the most recent reviewed security baseline. A Docker-only
     #: Dependabot patch may move the builder above it, but neither the module's
     #: minimum nor the builder may move below it in a coordinated downgrade.
-    MINIMUM_GO_VERSION = (1, 26, 11)
+    MINIMUM_GO_VERSION = (1, 26, 12)
 
     def test_builder_uses_reviewed_fixed_go_toolchain(self) -> None:
         dockerfile = (ROOT / "Dockerfile").read_text(encoding="utf-8")

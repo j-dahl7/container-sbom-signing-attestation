@@ -88,8 +88,12 @@ common_args=(
   --certificate-oidc-issuer "$OIDC_ISSUER"
 )
 
+# Before v3.1.6, `cosign verify` also accepted an attestation from the same
+# signer (GHSA-8984-84r5-8mvx). Require the signature's own predicate type too.
 verify_signature() {
-  "$COSIGN_BIN" verify "$IMAGE_REF" "${common_args[@]}"
+  "$COSIGN_BIN" verify "$IMAGE_REF" "${common_args[@]}" &&
+    "$COSIGN_BIN" verify-attestation "$IMAGE_REF" \
+      --type https://sigstore.dev/cosign/sign/v1 "${common_args[@]}"
 }
 
 verify_spdx_sbom() {
