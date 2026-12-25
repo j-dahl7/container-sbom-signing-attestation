@@ -161,6 +161,18 @@ reviewed Go 1.26.12 security baseline. This keeps the existing supported 1.26
 series while incorporating its security and maintenance updates, rather than
 requiring a new major toolchain for this fix.
 
+The Cosign binary that signs is checked twice. `cosign-installer` v4.1.4
+verifies the signature of the selected release with its bootstrap Cosign
+v3.1.5. The next step then requires the SHA-256 of `cosign-linux-amd64` from
+the `cosign_checksums.txt` of that release. Installer v4.1.2, used before, ran
+bootstrap Cosign v3.0.6, whose `verify-blob` can accept a legacy bundle that
+carries its own public key
+([advisory](https://github.com/sigstore/cosign/security/advisories/GHSA-fx35-mq7g-6g98)).
+Dependabot updates neither `cosign-release` nor the checksum. Change both, and
+the name of the checksum step, in one commit. The installer pin and the
+checksum step were added on December 24, 2026 and checked offline only,
+because publication runs only on `main` or a `v*` tag.
+
 ## License
 
 MIT. Use the lab for demos and education. See [LICENSE](LICENSE).

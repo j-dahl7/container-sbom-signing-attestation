@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import os
 from pathlib import Path
 import re
@@ -113,6 +114,60 @@ class SupplyChainContractTests(unittest.TestCase):
         release = re.search(r"(?m)^ +cosign-release: v(\d+)\.(\d+)\.(\d+)$", workflow)
         self.assertIsNotNone(release, "the workflow must select an exact Cosign release")
         self.assertGreaterEqual(tuple(map(int, release.groups())), self.MINIMUM_COSIGN_VERSION)
+
+    #: First installer release whose bootstrap Cosign (v3.1.4) rejects a public
+    #: key in place of the certificate in a legacy bundle (GHSA-fx35-mq7g-6g98).
+    MINIMUM_COSIGN_INSTALLER_VERSION = (4, 1, 3)
+
+    def test_cosign_installer_bootstrap_checks_the_release_signature(self) -> None:
+        workflow = (ROOT / ".github" / "workflows" / "supply-chain.yml").read_text(encoding="utf-8")
+        installer = re.search(
+            r"(?m)^ +uses: sigstore/cosign-installer@[0-9a-f]{40} # v(\d+)\.(\d+)\.(\d+)$", workflow
+        )
+        self.assertIsNotNone(installer, "the installer pin must name its exact release")
+        self.assertGreaterEqual(
+            tuple(map(int, installer.groups())), self.MINIMUM_COSIGN_INSTALLER_VERSION
+        )
+
+    def test_workflow_pins_the_installed_cosign_binary_by_checksum(self) -> None:
+        # The installer pins only its own bootstrap Cosign by checksum. It
+        # accepts any other release on a signature check, so the workflow pins
+        # the binary that signs.
+        workflow = (ROOT / ".github" / "workflows" / "supply-chain.yml").read_text(encoding="utf-8")
+        publish = workflow.split("\n  publish:\n", 1)[1]
+        release = re.search(r"(?m)^ +cosign-release: (v\d+\.\d+\.\d+)$", publish)
+        self.assertIsNotNone(release, "the workflow must select an exact Cosign release")
+
+        # The step names its release, so a new cosign-release cannot keep the
+        # old checksum unnoticed. Nothing runs between the install and the check.
+        pin = f"Require the pinned Cosign {release.group(1)} binary"
+        names = re.findall(r"(?m)^      - name: (.+)$", publish)
+        self.assertIn(pin, names, "no checksum step for the selected Cosign release")
+        self.assertEqual(names.index(pin), names.index("Install Cosign") + 1)
+
+        step = publish.split(f"      - name: {pin}\n", 1)[1].split("\n      - name: ", 1)[0]
+        block = textwrap.dedent(step.split("        run: |\n", 1)[1])
+        digests = re.findall(r"\b[0-9a-f]{64}\b", block)
+        self.assertEqual(len(digests), 1, "the step must pin exactly one SHA-256")
+
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            temporary = Path(temporary_directory)
+            other = b"#!/bin/sh\n# Not the pinned release.\n"
+            cosign = temporary / "cosign"
+            cosign.write_bytes(other)
+            cosign.chmod(0o755)
+            on_path = f'PATH={shlex.quote(bash_path(temporary))}:"$PATH"\n'
+            cases = {
+                "pinned binary": (on_path + block.replace(digests[0], hashlib.sha256(other).hexdigest()), True),
+                "other binary": (on_path + block, False),
+                "no binary": ("command() { return 1; }\n" + block, False),
+            }
+            for case, (script, accepted) in cases.items():
+                with self.subTest(case=case):
+                    result = subprocess.run(
+                        [BASH, "-c", script], text=True, capture_output=True, check=False, timeout=10,
+                    )
+                    self.assertEqual(result.returncode == 0, accepted, result.stderr)
 
     def test_missing_sbom_fails_closed(self) -> None:
         result = self.run_verifier("sbom")
